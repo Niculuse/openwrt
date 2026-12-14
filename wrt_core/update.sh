@@ -102,7 +102,7 @@ stage_pre_install_source_fixes() {
 #    update_lucky
     update_openlist
     fix_openlist_frontend_hash
-    # fix_rust_compile_error
+    fix_rust_compile_error
     update_smartdns
     update_mwan3_fw4
     update_diskman
