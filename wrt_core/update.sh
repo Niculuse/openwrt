@@ -86,6 +86,7 @@ stage_pre_install_source_fixes() {
     update_tcping
     add_ax6600_led
     set_custom_task
+    optimize_zerotier_performance
     apply_passwall_tweaks
     update_nss_pbuf_performance
     set_build_signature
