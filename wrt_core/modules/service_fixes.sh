@@ -49,11 +49,11 @@ install_opkg_distfeeds() {
 
     if [ -d "$emortal_def_dir" ] && [ ! -f "$distfeeds_conf" ]; then
         cat <<'EOF' >"$distfeeds_conf"
-src/gz openwrt_base https://downloads.immortalwrt.org/releases/24.10-SNAPSHOT/packages/aarch64_cortex-a53/base/
-src/gz openwrt_luci https://downloads.immortalwrt.org/releases/24.10-SNAPSHOT/packages/aarch64_cortex-a53/luci/
-src/gz openwrt_packages https://downloads.immortalwrt.org/releases/24.10-SNAPSHOT/packages/aarch64_cortex-a53/packages/
-src/gz openwrt_routing https://downloads.immortalwrt.org/releases/24.10-SNAPSHOT/packages/aarch64_cortex-a53/routing/
-src/gz openwrt_telephony https://downloads.immortalwrt.org/releases/24.10-SNAPSHOT/packages/aarch64_cortex-a53/telephony/
+src/gz openwrt_base http://mirrors.pku.edu.cn/immortalwrt/releases/24.10.5/packages/aarch64_cortex-a53/base
+src/gz openwrt_luci http://mirrors.pku.edu.cn/immortalwrt/releases/24.10.5/packages/aarch64_cortex-a53/luci
+src/gz openwrt_packages http://mirrors.pku.edu.cn/immortalwrt/releases/24.10.5/packages/aarch64_cortex-a53/packages
+src/gz openwrt_routing http://mirrors.pku.edu.cn/immortalwrt/releases/24.10.5/packages/aarch64_cortex-a53/routing
+src/gz openwrt_telephony http://mirrors.pku.edu.cn/immortalwrt/releases/24.10.5/packages/aarch64_cortex-a53/telephony
 EOF
 
         sed -i "/define Package\/default-settings\/install/a\\
@@ -396,4 +396,59 @@ update_uwsgi_limit_as() {
     if [ -f "$webui_ini" ]; then
         sed -i 's/^limit-as = .*/limit-as = 8192/g' "$webui_ini"
     fi
+}
+
+
+optimize_zerotier_performance() {
+    local base_etc="$BUILD_DIR/package/base-files/files/etc"
+
+    echo "正在固化 ZeroTier 性能调优（CPU 性能调度 / zt MTU 1400 / socket 缓冲）..."
+
+    # 开机脚本：CPU governor=performance、增大 socket 缓冲、修正已存在的 zt 接口 MTU。
+    # ZeroTier 为单线程加密，CPU 若被降频到低频会直接把吞吐压到几十K。
+    cat >"$base_etc/init.d/zerotier_tune" <<'EOF'
+#!/bin/sh /etc/rc.common
+START=96
+
+apply_mtu() {
+    local dev
+    for dev in $(ls /sys/class/net 2>/dev/null | grep '^zt'); do
+        ip link set dev "$dev" mtu 1400 2>/dev/null
+    done
+}
+
+start() {
+    local policy
+    for policy in /sys/devices/system/cpu/cpufreq/policy*; do
+        [ -f "$policy/scaling_governor" ] && echo performance > "$policy/scaling_governor" 2>/dev/null
+    done
+
+    sysctl -w net.core.rmem_max=16777216 >/dev/null 2>&1
+    sysctl -w net.core.wmem_max=16777216 >/dev/null 2>&1
+    sysctl -w net.ipv4.tcp_rmem="4096 87380 16777216" >/dev/null 2>&1
+    sysctl -w net.ipv4.tcp_wmem="4096 65536 16777216" >/dev/null 2>&1
+    sysctl -w net.ipv4.tcp_window_scaling=1 >/dev/null 2>&1
+
+    apply_mtu
+}
+
+boot() {
+    start
+}
+EOF
+    chmod +x "$base_etc/init.d/zerotier_tune"
+
+    # 热插拔脚本：zt 虚拟网卡出现时把 MTU 从默认 2800 降到 1400，
+    # 规避 PPPoE/IPv6 链路上的分片黑洞（大包被丢、吞吐骤降的典型原因）。
+    mkdir -p "$base_etc/hotplug.d/net"
+    cat >"$base_etc/hotplug.d/net/99-zerotier-mtu" <<'EOF'
+#!/bin/sh
+[ "$ACTION" = "add" ] || exit 0
+case "$INTERFACE" in
+    zt*)
+        ip link set dev "$INTERFACE" mtu 1400 2>/dev/null
+        ;;
+esac
+EOF
+    chmod +x "$base_etc/hotplug.d/net/99-zerotier-mtu"
 }
