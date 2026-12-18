@@ -89,7 +89,7 @@ stage_pre_install_source_fixes() {
     optimize_zerotier_performance
     apply_passwall_tweaks
     update_nss_pbuf_performance
-    set_build_signature
+    # set_build_signature  # removed: no longer append / build by ZqinKing to LuCI status version
     update_nss_diag
     update_menu_location
     fix_compile_coremark
